@@ -24,8 +24,10 @@ _LEAD_ACCEL_TAU = 1.5
 # radar tracks
 SPEED, ACCEL = 0, 1     # Kalman filter states enum
 
-# stationary qualification parameters
-V_EGO_STATIONARY = 4.   # no stationary object flag below this speed
+# Low-speed radar fallback. It keeps the closest radar track as a lead when the
+# vision lead is not confident (e.g. while turning at low speed).
+V_EGO_STATIONARY = 8.   # no stationary object flag below this speed (8 m/s = 29 km/h)
+LOW_SPEED_LEAD_MAX_Y_REL = 2.0  # lateral gate, still inside one lane width
 
 RADAR_TO_CAMERA = 1.52  # RADAR is ~ 1.5m ahead from center of mesh frame
 
@@ -102,7 +104,7 @@ class Track:
   def potential_low_speed_lead(self, v_ego: float):
     # stop for stuff in front of you and low speed, even without model confirmation
     # Radar points closer than 0.75, are almost always glitches on toyota radars
-    return abs(self.yRel) < 1.0 and (v_ego < V_EGO_STATIONARY) and (0.75 < self.dRel < 25)
+    return abs(self.yRel) < LOW_SPEED_LEAD_MAX_Y_REL and (v_ego < V_EGO_STATIONARY) and (0.75 < self.dRel < 25)
 
   def __str__(self):
     ret = f"x: {self.dRel:4.1f}  y: {self.yRel:4.1f}  v: {self.vRel:4.1f}  a: {self.aLeadK:4.1f}"

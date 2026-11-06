@@ -4,6 +4,13 @@ from dataclasses import dataclass
 import math
 
 
+NAV_DESIGN_WIDTH = 920.0
+NAV_DESIGN_HEIGHT = 172.0
+LANE_DESIGN_HEIGHT = 44.0
+NAV_WIDTH_FRACTION = 1.1 / 3.0
+NAV_MARGIN = 24.0
+
+
 MARKING_LABELS = {
   "solid": "实线",
   "dashed": "虚线",
@@ -89,17 +96,17 @@ class OverlayLayout:
 
 
 def overlay_layout(width: float, height: float, *, bottom_inset: float = 24) -> OverlayLayout:
-  nav_width = min(920.0, max(0.0, width - 48.0))
-  nav_height = 172.0
+  nav_width = min(NAV_DESIGN_WIDTH, max(0.0, width - 2 * NAV_MARGIN)) * NAV_WIDTH_FRACTION
+  nav_height = NAV_DESIGN_HEIGHT
   lane_gap = 0.0
   lane_content = nav_width
   lane_widths = (lane_content * 0.36, lane_content * 0.28, lane_content * 0.36)
-  lane_height = 44.0
+  lane_height = LANE_DESIGN_HEIGHT
   lane_total = sum(lane_widths) + 2 * lane_gap
   nav_y = max(0.0, height - bottom_inset - nav_height)
   lane_y = nav_y + nav_height - lane_height
-  nav_x = (width - nav_width) / 2
-  lane_x = (width - lane_total) / 2
+  nav_x = NAV_MARGIN
+  lane_x = nav_x
   return OverlayLayout(
     navigation=(nav_x, nav_y, nav_width, nav_height),
     left_lane=(lane_x, lane_y, lane_widths[0], lane_height),
@@ -174,10 +181,12 @@ def navigation_display_from_service(
     return NavigationOverlayDisplay("导航连接中断", "等待手机重新连接", "请保持 TesNav 运行", warning=True)
 
   reject_reason = str(nav.rejectReason)
-  if bool(nav.stale) or reject_reason in ("stale", "guidanceStale"):
-    return NavigationOverlayDisplay("导航已过期", "等待手机更新路线", "当前没有有效指引", receiving=True, warning=True)
+  stale = bool(nav.stale) or reject_reason in ("stale", "guidanceStale")
   if not bool(nav.routeActive):
-    return NavigationOverlayDisplay("等待开始导航", "在手机上选择目的地", "手机已连接", receiving=True)
+    detail = "等待手机推送导航" if stale else "手机已连接"
+    return NavigationOverlayDisplay("等待开始导航", "在手机上选择目的地", detail, receiving=True, warning=stale)
+  if stale:
+    return NavigationOverlayDisplay("导航已过期", "等待手机更新路线", "当前没有有效指引", receiving=True, warning=True)
   if not bool(nav.routeMatched):
     return NavigationOverlayDisplay("正在匹配路线", "等待手机更新路线", "暂不显示转向指引", receiving=True, warning=True)
   distance_value = float(nav.maneuverDistanceM)

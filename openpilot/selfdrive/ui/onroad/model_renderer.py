@@ -332,13 +332,13 @@ class ModelRenderer(Widget, ChevronMetrics, ModelRendererSP):
         continue
 
       rl.draw_triangle_fan(lead.glow, len(lead.glow), rl.Color(218, 202, 37, 255))
-      rl.draw_triangle_fan(lead.chevron, len(lead.chevron), rl.Color(201, 34, 49, lead.fill_alpha))
+      rl.draw_triangle_fan(lead.chevron, len(lead.chevron), rl.Color(255, 255, 255, lead.fill_alpha))
       if i == selected_idx:
         lead.source_marker = True
         self._draw_lead_source_arrow(lead)
 
   def _draw_lead_source_arrow(self, lead) -> None:
-    """Draw a small triangle under the selected lead: orange radar, blue vision, gray cruise."""
+    """Draw a small triangle under the selected lead: gold radar, blue vision, gray cruise."""
     x = lead.chevron[1][0]
     base_y = lead.chevron[0][1]
     sz = abs(lead.chevron[2][0] - lead.chevron[0][0]) / 2.5
@@ -355,7 +355,7 @@ class ModelRenderer(Widget, ChevronMetrics, ModelRendererSP):
     elif self._longitudinal_plan_source == "cruise":
       color = rl.Color(200, 200, 200, 255)
     elif lead.radar:
-      color = rl.Color(255, 168, 40, 255)
+      color = rl.Color(255, 215, 0, 255)
     else:
       color = rl.Color(96, 176, 255, 255)
 

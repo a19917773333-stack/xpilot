@@ -203,6 +203,9 @@ def test_tici_overlay_layout_is_bounded_and_embeds_lane_footer_in_navigation_car
   right_x, right_y, right_width, right_height = layout.right_lane
 
   assert 0 <= nav_x and nav_x + nav_width <= 2160
+  assert nav_x == 24.0 and left_x == nav_x
+  assert abs(nav_width - 920.0 * 1.1 / 3.0) < 1e-6
+  assert nav_height == 172.0
   assert 0 <= left_x and right_x + right_width <= 2160
   assert nav_y < lane_y < nav_y + nav_height
   assert lane_y == center_y == right_y
