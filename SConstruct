@@ -351,7 +351,7 @@ Progress(progress_function, interval=progress_interval)
 AddPostAction(BUILD_TARGETS or [Dir('.')], prune_cache_dir)
 
 def check_build_product_size(target, source, env):
-  limit = 50 * 1024 * 1024  # GitHub max size
+  limit = 200 * 1024 * 1024  # local: model is 67MB
   for t in target:
     if hasattr(t, 'isfile') and t.isfile() and (size := os.path.getsize(t.abspath)) > limit:
       raise SCons.Errors.UserError(f"{t} is {size / (1024 * 1024):.1f} MiB, exceeding the {limit / (1024 * 1024):.1f} MiB limit")

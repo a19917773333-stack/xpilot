@@ -21,6 +21,7 @@ class TeslaSettings(BrandSettings):
     super().__init__()
     self.control_profile = TeslaControlSettingsAdapter()
     self.coop_steering_toggle = toggle_item_sp(tr("Cooperative Steering (Beta)"), "", param="TeslaCoopSteering")
+    self.fsd_bridge_toggle = toggle_item_sp(tr("FSD Lateral Bridge (Beta)"), "", param="TeslaFsdBridgeLat")
     self.mads_screen_button = multiple_button_item_sp(
       title=lambda: tr("MADS Screen Activation"),
       description="",
@@ -29,6 +30,7 @@ class TeslaSettings(BrandSettings):
       inline=False,
     )
     self.items = [self.control_profile.radar_backend, self.coop_steering_toggle,
+                  self.fsd_bridge_toggle,
                   self.mads_screen_button, self.control_profile.traffic_control_mode,
                   self.control_profile.traffic_stop_reference,
                   self.control_profile.traffic_control_max_speed,
@@ -57,6 +59,16 @@ class TeslaSettings(BrandSettings):
 
     self.coop_steering_toggle.set_description(coop_steering_desc)
     self.coop_steering_toggle.action_item.set_enabled(ui_state.is_offroad())
+
+    fsd_bridge_desc = (
+      f"{tr('Uses the Tesla AP/FSD steering angle request as the base lateral command.')}<br>" +
+      f"{tr('When Cooperative Steering is also enabled, driver steering-wheel torque is blended on top.')}<br><br>" +
+      f"<b>{tr('Requires an active Tesla AP/FSD session.')}</b>"
+    )
+    if not ui_state.is_offroad():
+      fsd_bridge_desc = f"<b>{coop_steering_disabled_msg}</b><br><br>{fsd_bridge_desc}"
+    self.fsd_bridge_toggle.set_description(fsd_bridge_desc)
+    self.fsd_bridge_toggle.action_item.set_enabled(ui_state.is_offroad())
 
     self.control_profile.update_settings()
 

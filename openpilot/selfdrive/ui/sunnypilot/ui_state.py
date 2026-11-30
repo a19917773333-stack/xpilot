@@ -261,7 +261,8 @@ class UIStateSP:
 
       # Alpha longitudinal: clear if not available
       if not CP.alphaLongitudinalAvailable:
-        self.params.remove("AlphaLongitudinalEnabled")
+        # 本地改动：保留 AlphaLongitudinal，避免删 CarParams 时被清掉
+        pass
 
       # BSM not available: clear BSM-dependent settings
       if not CP.enableBsm:
@@ -271,7 +272,7 @@ class UIStateSP:
       self.params.remove("EnforceTorqueControl")
       self.params.remove("NeuralNetworkLateralControl")
       self.params.remove("LateralJerkTorqueController")
-      self.params.remove("AlphaLongitudinalEnabled")
+      # 本地改动：保留 AlphaLongitudinal
 
     # No longitudinal control: no experimental mode or DEC
     if not has_long:

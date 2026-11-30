@@ -20,6 +20,7 @@ class ParamReader(Protocol):
 # Module, the Params declaration, and its owning opendbc test together.
 INITIALIZATION_KEYS = (
   "TeslaCoopSteering",
+  "TeslaFsdBridgeLat",
   "TeslaMadsScreenButton",
   "TeslaARS408Radar",
   "DynamicAutoStock",
