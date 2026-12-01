@@ -3,10 +3,9 @@
 RX1 exempt UI_status2 at 2 Hz keeps safety_rx_checks_invalid true.
 RX2 a non-exempt message configured below 10 Hz leaves RX checks valid.
 Stock AP (xpilot EAP plugin) failure cases:
-SA1 with TeslaSafetyFlagsSP.STOCK_AP a stock 0x488/0x2B9/0x27D frame from the AP ECU is not forwarded
-    (stock Autosteer, TACC or EAC would stop), with or without openpilot longitudinal.
-SA2 with STOCK_AP openpilot can still send 0x488/0x2B9/0x27D while controls are allowed.
-SA3 without STOCK_AP stock 0x488 is forwarded while stock LKAS is off (the flag leaks into the default mode).
+SA1 stock 0x488 is always blocked from AP ECU passthrough, including STOCK_AP mode.
+SA2 STOCK_AP still blocks openpilot's 0x2B9/0x27D while allowing the bridged 0x488.
+SA3 the FSD lateral bridge may transmit its replacement 0x488 while controls are allowed.
 Tesla steering protocol failure cases:
 TP1 legacy 2-bit LKAS is decoded with the 3-bit shift and is not recognized as stock LKAS.
 TP2 a valid 2-bit LKAS transmit frame is rejected by the 2-bit safety mode.
@@ -285,7 +284,7 @@ class TestTeslaSafetyBase(common.CarSafetyTest, common.AngleSteeringSafetyTest, 
                                          self.steer_control_types["LANE_KEEP_ASSIST"])
       self.assertEqual(should_tx, self._tx(self._angle_cmd_msg(0, state=steer_control_type)))
 
-  def test_stock_lkas_passthrough(self):
+  def test_stock_lkas_is_always_replaced(self):
     # TODO: make these generic passthrough tests
     self._rx(self._pcm_status_msg(False, 0))  # Clear the startup Autopark assumption.
     no_lkas_msg = self._angle_cmd_msg(0, state=False)
@@ -297,9 +296,10 @@ class TestTeslaSafetyBase(common.CarSafetyTest, common.AngleSteeringSafetyTest, 
     self.assertEqual(-1, self.safety.safety_fwd_hook(2, no_lkas_msg_cam.addr))
     self.assertTrue(self._tx(no_lkas_msg))
 
-    # stock system sends LKAS -> forwarding, and OP is not allowed to TX
+    # stock system sends LKAS -> raw 0x488 stays blocked; without the bridge
+    # safety flag, active stock steering also blocks openpilot TX.
     self.assertEqual(1, self._rx(lkas_msg_cam))
-    self.assertEqual(0, self.safety.safety_fwd_hook(2, lkas_msg_cam.addr))
+    self.assertEqual(-1, self.safety.safety_fwd_hook(2, lkas_msg_cam.addr))
     self.assertFalse(self._tx(no_lkas_msg))
 
   def test_angle_cmd_when_enabled(self):
@@ -481,13 +481,14 @@ class TestTeslaSteeringProtocolSafety(unittest.TestCase):
     self.packer_2bit = CANPackerSafety("tesla_model3_party_2bit")
     self.packer_3bit = CANPackerSafety("tesla_model3_party")
 
-  def _init(self, param):
+  def _init(self, param, param_sp=0):
+    self.safety.set_current_safety_param_sp(param_sp)
     self.safety.set_safety_hooks(CarParams.SafetyModel.tesla, param)
     self.safety.init_tests()
 
-  def _steering_frame(self, packer, control_type, bus=CANBUS.party):
+  def _steering_frame(self, packer, control_type, bus=CANBUS.party, angle=0):
     return packer.make_can_msg_safety("DAS_steeringControl", bus, {
-      "DAS_steeringAngleRequest": 0, "DAS_steeringControlType": control_type,
+      "DAS_steeringAngleRequest": angle, "DAS_steeringControlType": control_type,
     })
 
   def _clear_autopark_startup_state(self):
@@ -496,15 +497,16 @@ class TestTeslaSteeringProtocolSafety(unittest.TestCase):
     })
     self.assertTrue(self.safety.safety_rx_hook(msg))
 
-  def _stock_lkas_forwarded(self, param, packer):
-    self._init(param)
+  def _stock_lkas_blocks_tx_without_bridge(self, param, packer):
+    self._init(param, 0)
     self._clear_autopark_startup_state()
     self.safety.set_controls_allowed(False)
     self.safety.safety_rx_hook(self._steering_frame(packer, 2, bus=CANBUS.autopilot_party))
-    return self.safety.safety_fwd_hook(2, MSG_DAS_steeringControl) == 0
+    self.safety.set_controls_allowed(True)
+    return not self.safety.safety_tx_hook(self._steering_frame(packer, 1))
 
   def test_2bit_stock_lkas_uses_bit_six(self):
-    self.assertTrue(self._stock_lkas_forwarded(TeslaSafetyFlags.DAS_STEERING_2_BIT, self.packer_2bit),
+    self.assertTrue(self._stock_lkas_blocks_tx_without_bridge(TeslaSafetyFlags.DAS_STEERING_2_BIT, self.packer_2bit),
                     "TP1: legacy LKAS must be recognized with the 2-bit shift")
 
   def test_2bit_tx_lkas_is_allowed(self):
@@ -520,28 +522,28 @@ class TestTeslaSteeringProtocolSafety(unittest.TestCase):
                      "TP3: protocol flags must remain distinct")
 
   def test_3bit_stock_lkas_still_uses_bit_five(self):
-    self.assertTrue(self._stock_lkas_forwarded(0, self.packer_3bit))
+    self.assertTrue(self._stock_lkas_blocks_tx_without_bridge(0, self.packer_3bit))
 
-  def test_stock_non_lkas_steering_is_forwarded_until_cleared(self):
+  def test_stock_non_lkas_steering_is_replaced_by_bridge(self):
     protocols = (
       (TeslaSafetyFlags.DAS_STEERING_2_BIT, self.packer_2bit),
       (0, self.packer_3bit),
     )
     for param, packer in protocols:
-      for control_type in (1, 3):  # ANGLE_CONTROL, EMERGENCY_LANE_KEEP
+      for control_type in (1, 2):  # ANGLE_CONTROL, LANE_KEEP_ASSIST
         with self.subTest(param=param, control_type=control_type):
-          self._init(param)
+          self._init(param, TeslaSafetyFlagsSP.FSD_BRIDGE_LAT)
           self._clear_autopark_startup_state()
           self.safety.set_controls_allowed(False)
 
           stock_frame = self._steering_frame(packer, control_type, bus=CANBUS.autopilot_party)
           self.assertTrue(self.safety.safety_rx_hook(stock_frame))
-          self.assertEqual(0, self.safety.safety_fwd_hook(2, MSG_DAS_steeringControl),
-                           "TP4: stock Autopark steering must remain forwarded")
+          self.assertEqual(-1, self.safety.safety_fwd_hook(2, MSG_DAS_steeringControl),
+                           "TP4: stock lateral must always be replaced")
 
           self.safety.set_controls_allowed(True)
-          self.assertFalse(self.safety.safety_tx_hook(self._steering_frame(packer, control_type)),
-                           "TP4: openpilot must not transmit while stock steering is active")
+          self.assertTrue(self.safety.safety_tx_hook(self._steering_frame(packer, control_type)),
+                          "TP4: the bridge must transmit while stock steering is active")
 
           cleared_frame = self._steering_frame(packer, 0, bus=CANBUS.autopilot_party)
           self.assertTrue(self.safety.safety_rx_hook(cleared_frame))
@@ -563,6 +565,22 @@ class TestTeslaSteeringProtocolSafety(unittest.TestCase):
         self.assertTrue(self.safety.safety_rx_hook(stock_frame))
         self.assertEqual(-1, self.safety.safety_fwd_hook(2, MSG_DAS_steeringControl))
         self.assertTrue(self.safety.safety_tx_hook(self._steering_frame(packer, 1)))
+
+  def test_fsd_bridge_lat_skips_steering_vm_check(self):
+    angle_cmd = self._steering_frame(self.packer_3bit, 1, angle=300.0)
+
+    self._init(0, 0)
+    self._clear_autopark_startup_state()
+    self.safety.set_controls_allowed(True)
+    speed_msg = self.packer_3bit.make_can_msg_safety("DI_speed", 0, {"DI_vehicleSpeed": 30 * 3.6})
+    self.assertTrue(self.safety.safety_rx_hook(speed_msg))
+    self.assertFalse(self.safety.safety_tx_hook(angle_cmd))
+
+    self._init(0, TeslaSafetyFlagsSP.FSD_BRIDGE_LAT)
+    self._clear_autopark_startup_state()
+    self.safety.set_controls_allowed(True)
+    self.assertTrue(self.safety.safety_rx_hook(speed_msg))
+    self.assertTrue(self.safety.safety_tx_hook(angle_cmd))
 
 
 class TestTeslaIgnition(common.SafetyTestBase):
@@ -675,19 +693,31 @@ class TestTeslaStockApSafety(unittest.TestCase):
     self.safety.init_tests()
     self.safety.set_controls_allowed(True)
 
+  def _clear_autopark(self):
+    msg = self.packer.make_can_msg_safety("DI_state", 0, {"DI_cruiseState": 0, "DI_autoparkState": 0})
+    self.assertTrue(self.safety.safety_rx_hook(msg))
+
   def test_stock_ap(self):
     ops = (self.packer.make_can_msg_safety("DAS_steeringControl", 0, {"DAS_steeringAngleRequest": 0, "DAS_steeringControlType": 1}),
            self.packer.make_can_msg_safety("DAS_control", 0, {"DAS_setSpeed": 10, "DAS_accState": 4}),
            self.packer.make_can_msg_safety("APS_eacMonitor", 0, {}))
     for param in (0, TeslaSafetyFlags.LONG_CONTROL):
       with self.subTest(param=param):
+        self._init(param, TeslaSafetyFlagsSP.STOCK_AP | TeslaSafetyFlagsSP.FSD_BRIDGE_LAT)
+        self._clear_autopark()
+        self.assertEqual(-1, self.safety.safety_fwd_hook(2, MSG_DAS_steeringControl))  # SA1
+        for addr in (MSG_DAS_Control, MSG_APS_eacMonitor):
+          self.assertEqual(0, self.safety.safety_fwd_hook(2, addr))
+        self.assertTrue(self.safety.safety_tx_hook(ops[0]), "SA3: bridged lateral")
+        self.assertFalse(self.safety.safety_tx_hook(ops[1]), "SA2: stock long")
+        self.assertFalse(self.safety.safety_tx_hook(ops[2]), "SA2: stock EAC")
+
         self._init(param, TeslaSafetyFlagsSP.STOCK_AP)
-        for addr in (MSG_DAS_steeringControl, MSG_DAS_Control, MSG_APS_eacMonitor):
-          self.assertEqual(0, self.safety.safety_fwd_hook(2, addr))  # SA1
-        for msg in ops:
-          self.assertFalse(self.safety.safety_tx_hook(msg))  # SA2
+        self._clear_autopark()
+        self.assertFalse(self.safety.safety_tx_hook(ops[0]), "bridge flag is required")
         self._init(param, 0)
-        self.assertEqual(-1, self.safety.safety_fwd_hook(2, MSG_DAS_steeringControl))  # SA3
+        self._clear_autopark()
+        self.assertEqual(-1, self.safety.safety_fwd_hook(2, MSG_DAS_steeringControl))  # SA1
 
 
 if __name__ == "__main__":

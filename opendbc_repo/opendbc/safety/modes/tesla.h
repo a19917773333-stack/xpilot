@@ -20,6 +20,7 @@ static bool tesla_longitudinal = false;
 static bool tesla_fsd_14 = false;
 static bool tesla_das_steering_2_bit = false;
 static bool tesla_stock_aeb = false;
+static bool tesla_fsd_bridge_lat = false;
 
 // Only rising edges while controls are not allowed are considered for these systems:
 // Active non-NONE stock steering control: LKAS, emergency steering, and Autopark
@@ -28,7 +29,7 @@ static bool tesla_stock_steering_control_prev = false;
 
 // Only Summon is currently supported due to Autopark not setting Autopark state properly
 static bool tesla_autopark = false;
-// xpilot stock AP mode (EAP plugin): forward every stock AP frame, openpilot sends no steering/long/EAC frames
+// xpilot stock AP mode (EAP plugin): forward stock long/EAC frames; the lateral bridge still replaces 0x488.
 static bool tesla_stock_ap = false;
 static bool tesla_autopark_prev = false;
 
@@ -459,8 +460,9 @@ static bool tesla_tx_hook(const CANPacket_t *msg) {
     violation = true;
   }
 
-  // Stock AP mode: the stock system owns 0x488, 0x2B9 and 0x27D
-  if (tesla_stock_ap) {
+  // Stock AP mode: the stock system owns 0x2B9 and 0x27D, while the
+  // configured lateral bridge owns 0x488.
+  if (tesla_stock_ap && !(tesla_fsd_bridge_lat && (msg->addr == 0x488U))) {
     violation = true;
   }
 
@@ -475,7 +477,8 @@ static bool tesla_tx_hook(const CANPacket_t *msg) {
     bool steer_control_enabled = (steer_control_type == angle_ctrl_type) ||  // ANGLE_CONTROL
                                  (steer_control_type == lkas_ctrl_type);     // LANE_KEEP_ASSIST
 
-    if (steer_angle_cmd_checks_vm(desired_angle, steer_control_enabled, TESLA_STEERING_LIMITS, TESLA_STEERING_PARAMS)) {
+    if (!tesla_fsd_bridge_lat &&
+        steer_angle_cmd_checks_vm(desired_angle, steer_control_enabled, TESLA_STEERING_LIMITS, TESLA_STEERING_PARAMS)) {
       violation = true;
     }
 
@@ -486,8 +489,8 @@ static bool tesla_tx_hook(const CANPacket_t *msg) {
       violation = true;
     }
 
-    if (tesla_stock_steering_control) {
-      // Don't allow any steering commands when stock steering control is active
+    if (tesla_stock_steering_control && !tesla_fsd_bridge_lat) {
+      // The bridge deliberately replaces active stock steering control.
       violation = true;
     }
   }
@@ -562,18 +565,16 @@ static bool tesla_tx_hook(const CANPacket_t *msg) {
 static bool tesla_fwd_hook(int bus_num, int addr) {
   bool block_msg = false;
 
-  if ((bus_num == 2) && !tesla_stock_ap) {
-    if (!tesla_autopark) {
-      // APS_eacMonitor
-      if (addr == 0x27d) {
-        block_msg = true;
-      }
+  if ((bus_num == 2) && !tesla_autopark) {
+    // APS_eacMonitor
+    if (!tesla_stock_ap && (addr == 0x27d)) {
+      block_msg = true;
+    }
 
-      // DAS_steeringControl
-      if ((addr == 0x488) && !tesla_stock_steering_control) {
-        block_msg = true;
-      }
-
+    // Always replace stock FSD/Autosteer lateral. The bridge is the only
+    // source allowed to transmit 0x488.
+    if (addr == 0x488) {
+      block_msg = true;
     }
   }
 
@@ -609,9 +610,11 @@ static safety_config tesla_init(uint16_t param) {
   const uint16_t TESLA_PARAM_SP_MADS_SCREEN_BUTTON_4_FINGER = 4;
   const uint16_t TESLA_PARAM_SP_MADS_SCREEN_BUTTON_5_FINGER = 8;
   const uint16_t TESLA_PARAM_SP_STOCK_AP = 16;
+  const uint16_t TESLA_PARAM_SP_FSD_BRIDGE_LAT = 32;
 
   tesla_has_vehicle_bus = GET_FLAG(current_safety_param_sp, TESLA_PARAM_SP_VEHICLE_BUS);
   tesla_stock_ap = GET_FLAG(current_safety_param_sp, TESLA_PARAM_SP_STOCK_AP);
+  tesla_fsd_bridge_lat = GET_FLAG(current_safety_param_sp, TESLA_PARAM_SP_FSD_BRIDGE_LAT);
 
   if (GET_FLAG(current_safety_param_sp, TESLA_PARAM_SP_MADS_SCREEN_BUTTON_3_FINGER)) {
     tesla_mads_screen_button_fingers = 3U;

@@ -3,7 +3,7 @@ from opendbc.can import CANDefine, CANParser
 from opendbc.car import Bus, structs
 from opendbc.car.common.conversions import Conversions as CV
 from opendbc.car.interfaces import CarStateBase
-from opendbc.car.tesla.values import CANBUS, GEAR_MAP, STEER_THRESHOLD, TeslaFlags, get_dbc
+from opendbc.car.tesla.values import CANBUS, GEAR_MAP, STEER_THRESHOLD, get_dbc
 
 from opendbc.sunnypilot.car.tesla.carstate_ext import CarStateExt
 
@@ -24,6 +24,7 @@ class CarState(CarStateBase, CarStateExt):
 
     self.hands_on_level = 0
     self.das_control = None
+    self.das_steering_control = None
 
   def update_autopark_state(self, autopark_state: str, cruise_enabled: bool):
     autopark_now = autopark_state in ("ACTIVE", "COMPLETE", "SELFPARK_STARTED")
@@ -109,21 +110,18 @@ class CarState(CarStateBase, CarStateExt):
     ret.stockAeb = cp_ap_party.vl["DAS_control"]["DAS_aebEvent"] == 1
 
     # LKAS
-    ret.stockLkas = cp_ap_party.vl["DAS_steeringControl"]["DAS_steeringControlType"] == 2  # LANE_KEEP_ASSIST
+    das_steering_control = cp_ap_party.vl["DAS_steeringControl"]
+    ret.stockLkas = das_steering_control["DAS_steeringControlType"] == 2  # LANE_KEEP_ASSIST
 
-    # Stock Autosteer should be off (includes FSD)
-    # TODO: find for TESLA_MODEL_X and HW2.5 vehicles
-    if not (self.CP.flags & TeslaFlags.MISSING_DAS_SETTINGS):
-      if self.CP.flags & TeslaFlags.DAS_STEERING_2_BIT:
-        autopilot_state = int(cp_ap_party.vl["DAS_status"]["DAS_autopilotState"])
-        ret.invalidLkasSetting = autopilot_state not in (0, 1, 2)  # DISABLED, UNAVAILABLE, AVAILABLE
-      else:
-        ret.invalidLkasSetting = cp_ap_party.vl["DAS_settings"]["DAS_autosteerEnabled"] != 0
+    # The FSD bridge replaces the stock lateral request, so stock Autosteer/FSD
+    # being active must not prevent openpilot from engaging.
+    ret.invalidLkasSetting = False
 
     # Buttons # ToDo: add Gap adjust button
 
     # Messages needed by carcontroller
     self.das_control = copy.copy(cp_ap_party.vl["DAS_control"])
+    self.das_steering_control = copy.copy(das_steering_control)
 
     CarStateExt.update(self, ret, ret_sp, can_parsers)
 

@@ -13,6 +13,7 @@ class TeslaFlagsSP(IntFlag):
   MADS_SCREEN_BUTTON_3_FINGER = 4
   MADS_SCREEN_BUTTON_4_FINGER = 8
   MADS_SCREEN_BUTTON_5_FINGER = 16
+  FSD_BRIDGE_LAT = 32  # FSD lateral CAN bridge
 
 
 class MadsScreenButtonType:
@@ -28,3 +29,4 @@ class TeslaSafetyFlagsSP:
   MADS_SCREEN_BUTTON_4_FINGER = 4
   MADS_SCREEN_BUTTON_5_FINGER = 8
   STOCK_AP = 16  # xpilot EAP plugin: panda forwards all stock AP frames and blocks openpilot's 0x488/0x2B9/0x27D
+  FSD_BRIDGE_LAT = 32  # openpilot owns the lateral bridge and may replace stock 0x488

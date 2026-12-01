@@ -92,6 +92,10 @@ def _initialize_custom_longitudinal_tuning(CI, CP: structs.CarParams, CP_SP: str
 def _initialize_coop_steering(CP: structs.CarParams, CP_SP: structs.CarParamsSP,
                               params_dict: dict[str, str]) -> None:
   if CP.brand == 'tesla':
+    # The C3 build always owns the lateral bridge: stock 0x488 is replaced by
+    # CarController, while TeslaFsdBridgeLat no longer gates the data path.
+    CP_SP.flags |= TeslaFlagsSP.FSD_BRIDGE_LAT.value
+    CP_SP.safetyParam |= TeslaSafetyFlagsSP.FSD_BRIDGE_LAT
     coop_steering = int(params_dict.get("TeslaCoopSteering", 0)) == 1
     if coop_steering:
       CP_SP.flags |= TeslaFlagsSP.COOP_STEERING.value

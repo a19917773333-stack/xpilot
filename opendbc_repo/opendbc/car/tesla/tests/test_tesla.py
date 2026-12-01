@@ -1,7 +1,7 @@
 """CarState failure cases:
-CS1 stock Autosteer enabled no longer raises invalidLkasSetting (except MISSING_DAS_SETTINGS).
-CS2 the SP extension changes the source invalidLkasSetting or another CarState field.
-CS3 the legacy 2-bit protocol uses DAS_autopilotState for invalidLkasSetting.
+CS1 stock Autosteer/FSD never raises invalidLkasSetting while the lateral bridge is active.
+CS2 the SP extension preserves CarState fields.
+CS3 the same invalidLkasSetting rule applies to the legacy 2-bit protocol.
 """
 import re
 import unittest
@@ -16,7 +16,8 @@ from opendbc.car.tesla.fingerprints import FW_VERSIONS
 from opendbc.car.tesla.radar_interface import RADAR_START_ADDR
 from opendbc.car.tesla.values import CAR, DBC, DBC_2_BIT, CANBUS, TeslaFlags, TeslaSafetyFlags, get_dbc
 from opendbc.sunnypilot.car.tesla.carstate_ext import CarStateExt
-from opendbc.sunnypilot.car.tesla.values import TeslaFlagsSP
+from opendbc.sunnypilot.car.interfaces import _initialize_coop_steering
+from opendbc.sunnypilot.car.tesla.values import TeslaFlagsSP, TeslaSafetyFlagsSP
 
 Ecu = CarParams.Ecu
 
@@ -61,7 +62,7 @@ PLATFORM_TO_CAR = {
 class TestTeslaCarState(unittest.TestCase):
   def test_legacy_two_bit_autopilot_state_controls_invalid_lkas(self):
     """CS3: DAS_autosteerEnabled reports availability, not active AP state."""
-    for autopilot_state, expected_invalid in ((0, False), (1, False), (2, False), (3, True)):
+    for autopilot_state in range(4):
       with self.subTest(autopilot_state=autopilot_state):
         candidate = CAR.TESLA_MODEL_Y
         CP = CarParams(carFingerprint=candidate.value, flags=int(TeslaFlags.DAS_STEERING_2_BIT))
@@ -78,7 +79,7 @@ class TestTeslaCarState(unittest.TestCase):
 
         with patch.object(CarStateExt, "update", lambda *args: None):
           ret, _ = cs.update(parsers)
-        self.assertEqual(ret.invalidLkasSetting, expected_invalid, "CS3: legacy AP state")
+        self.assertFalse(ret.invalidLkasSetting, "CS3: legacy AP state")
 
   def test_stock_autosteer_setting(self):
     update_ext = CarStateExt.update
@@ -105,7 +106,21 @@ class TestTeslaCarState(unittest.TestCase):
 
               with patch.object(CarStateExt, "update", check_update):
                 ret, _ = cs.update(parsers)
-              self.assertEqual(ret.invalidLkasSetting, bool(autosteer and not flags), "CS1: stock Autosteer signal")
+              self.assertFalse(ret.invalidLkasSetting, "CS1: stock Autosteer signal")
+
+
+class TestTeslaBridgeParams(unittest.TestCase):
+  def test_bridge_flags_are_always_enabled(self):
+    for coop in (0, 1):
+      with self.subTest(coop=coop):
+        cp = CarParams(brand="tesla")
+        cp_sp = CarParamsSP()
+        _initialize_coop_steering(cp, cp_sp, {"TeslaCoopSteering": str(coop)})
+
+        self.assertTrue(cp_sp.flags & TeslaFlagsSP.FSD_BRIDGE_LAT)
+        self.assertTrue(cp_sp.safetyParam & TeslaSafetyFlagsSP.FSD_BRIDGE_LAT)
+        self.assertEqual(bool(cp_sp.flags & TeslaFlagsSP.COOP_STEERING), coop == 1)
+
 
 
 class TestTeslaFingerprint(unittest.TestCase):
